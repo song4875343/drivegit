@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foldrive — Google Drive 双向同步工具</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧导航栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">F</div>
+        <div class="brand-info">
+          <div class="brand-title">Foldrive</div>
+          <div class="brand-sub" id="brandVersion">Git for Google Drive</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <div class="nav-section-label">核心工作台</div>
+        <button class="nav-item active" data-tab="workspace">
+          <span class="nav-icon">⇅</span>
+          <span class="nav-text">同步工作台</span>
+          <span class="nav-badge hidden" id="navPendingBadge">0</span>
+        </button>
+
+        <div class="nav-section-label" style="margin-top: 14px;">更多与设置</div>
+        <button class="nav-item" data-tab="logs">
+          <span class="nav-icon">⏱</span>
+          <span class="nav-text">更新记录与后台</span>
+        </button>
+        <button class="nav-item" data-tab="config">
+          <span class="nav-icon">⚙</span>
+          <span class="nav-text">文件夹配置</span>
+        </button>
+        <button class="nav-item" data-tab="cloud">
+          <span class="nav-icon">☁</span>
+          <span class="nav-text">云端浏览与恢复</span>
+        </button>
+        <button class="nav-item" data-tab="accounts">
+          <span class="nav-icon">🔑</span>
+          <span class="nav-text">谷歌账号与密钥</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="status-pill-btn" id="sidebarAuthPill" data-jump="accounts" title="点击管理谷歌账号与密钥">
+          <span class="dot dot-warn" id="sidebarAuthDot"></span>
+          <span id="sidebarAuthText">检测认证状态...</span>
+        </button>
+        <button class="status-pill-btn" id="sidebarAutostartPill" data-jump="logs" title="点击管理后台定时同步">
+          <span class="dot dot-muted" id="sidebarAutostartDot"></span>
+          <span id="sidebarAutostartText">后台同步：检测中</span>
+        </button>
+        <div class="footer-actions">
+          <button class="btn btn-ghost btn-sm" id="btnToggleTheme" title="切换明暗主题">切换主题</button>
+          <button class="btn btn-ghost btn-sm" id="btnOpenAppDir" title="打开配置与日志目录">配置目录</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main-content">
+      <div id="toastContainer" class="toast-container"></div>
+
+      <!-- 1. 主界面：GitHub Desktop 风格同步工作台 -->
+      <section class="tab-panel tab-panel-full active" id="tab-workspace">
+        <!-- 未登录提醒条（已授权时隐藏） -->
+        <div id="workspaceAuthAlert" class="alert-bar hidden">
+          <div class="alert-bar-text">
+            <strong id="workspaceAuthAlertTitle">尚未完成 Google Drive 授权</strong>
+            <span id="workspaceAuthAlertSub">请先配置 OAuth 密钥并完成浏览器登录，才能刷新云端差异与同步文件。</span>
+          </div>
+          <button class="btn btn-primary btn-sm" data-jump="accounts">前往配置账号与密钥</button>
+        </div>
+
+        <!-- 顶部主操作条 -->
+        <header class="workspace-topbar">
+          <div class="topbar-left">
+            <h1>同步工作台</h1>
+            <div class="topbar-meta" id="workspaceMeta">正在加载已绑定的同步文件夹...</div>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn btn-secondary" id="btnRefreshAll" title="扫描全部已绑定文件夹与云端的最新差异">
+              <span class="btn-icon" id="refreshAllIcon">⟳</span>
+              <span id="refreshAllLabel">全部刷新</span>
+            </button>
+            <button class="btn btn-success" id="btnSyncAll" disabled title="一键更新全部存在差异的文件夹">
+              <span class="btn-icon">⇅</span>
+              <span id="syncAllLabel">全部更新</span>
+            </button>
+            <button class="btn btn-primary" id="btnOpenBindModal">
+              <span class="btn-icon">＋</span>
+              <span>绑定文件夹</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- 左右联动分栏（左：绑定目录列表与差异徽章；右：当前目录差异明细与更新） -->
+        <div class="workspace-split">
+          <!-- 左栏：已绑定文件夹列表 -->
+          <div class="folder-list-pane">
+            <div class="pane-header">
+              <div class="pane-title">
+                <span>已绑定目录</span>
+                <span class="count-pill" id="foldersCountNote">0</span>
+              </div>
+              <input type="text" id="folderSearchInput" class="input-compact" placeholder="筛选目录..." />
+            </div>
+            <div class="folder-list-scroll" id="folderCardsList">
+              <div class="empty-state">正在加载目录列表...</div>
+            </div>
+          </div>
+
+          <!-- 右栏：当前选中文件夹差异与同步控制 -->
+          <div class="diff-detail-pane">
+            <!-- 无选中目录时的欢迎/空状态 -->
+            <div id="detailEmptyState" class="detail-empty">
+              <div class="empty-hero-icon">⇄</div>
+              <h2>把本地文件夹连接到 Google Drive</h2>
+              <p class="muted">
+                选择本地文件夹自动在云盘新建同名目录并上传；Gemini 在云端修改、增删文件后，点击「刷新」查看差异，一键更新回本地。
+              </p>
+              <div class="btn-row" style="justify-content:center; margin-top:16px;">
+                <button class="btn btn-primary" id="btnEmptyBind">＋ 绑定本地文件夹</button>
+                <button class="btn btn-secondary" data-jump="accounts">配置谷歌账号与密钥</button>
+              </div>
+            </div>
+
+            <!-- 选中目录后的详情面板 -->
+            <div id="detailContent" class="detail-content hidden">
+              <!-- 目录标题 + 主更新按钮（GitHub Desktop 风格） -->
+              <div class="detail-header">
+                <div class="detail-title-group">
+                  <div class="detail-title-row">
+                    <h2 id="detailFolderName">-</h2>
+                    <span class="cloud-chip" id="detailDriveChip" title="绑定的 Google Drive 文件夹">☁ -</span>
+                    <span class="version-pill" id="detailStatusPill">未检测</span>
+                  </div>
+                  <div class="detail-path-row">
+                    <span class="mono muted" id="detailLocalPath">-</span>
+                    <button class="btn-link" id="btnDetailOpenLocal" title="在资源管理器中打开本地文件夹">打开目录</button>
+                  </div>
+                </div>
+                <div class="detail-primary-actions">
+                  <button class="btn btn-secondary" id="btnDetailRefresh" title="立即检测该目录与云端的差异">
+                    ⟳ 刷新差异
+                  </button>
+                  <button class="btn btn-primary btn-cta" id="btnDetailPrimarySync">
+                    ⇅ 双向更新
+                  </button>
+                </div>
+              </div>
+
+              <!-- 同步策略与快捷入口工具条 -->
+              <div class="detail-subbar">
+                <div class="subbar-left">
+                  <div class="inline-field">
+                    <label for="syncConflictStrategy">冲突策略</label>
+                    <select id="syncConflictStrategy" class="select-compact">
+                      <option value="keep_both">保留双端副本（安全）</option>
+                      <option value="drive">云端优先（以 Gemini 为准）</option>
+                      <option value="local">本地优先覆盖云端</option>
+                      <option value="skip">跳过冲突文件</option>
+                    </select>
+                  </div>
+                  <label class="checkbox-label compact-check" id="massDeleteCheckWrap">
+                    <input type="checkbox" id="syncAllowMassDelete" />
+                    <span>允许大规模删除</span>
+                  </label>
+                </div>
+                <div class="subbar-right">
+                  <button class="btn btn-ghost btn-sm" id="btnDetailPull" title="仅从 Google Drive 拉取变更到本地">↓ 仅拉取</button>
+                  <button class="btn btn-ghost btn-sm" id="btnDetailPush" title="仅将本地变更上传到 Google Drive">↑ 仅上传</button>
+                  <span class="v-sep"></span>
+                  <button class="btn btn-ghost btn-sm" id="btnDetailJumpConfig" title="调整该目录的同步周期与忽略规则">⚙ 配置</button>
+                  <button class="btn btn-ghost btn-sm" id="btnDetailJumpHistory" title="查看该目录的历史更新记录">⏱ 记录</button>
+                  <button class="btn btn-ghost btn-sm" id="btnDetailJumpRestore" title="从云端恢复单个文件">☁ 恢复</button>
+                  <button class="btn btn-danger-ghost btn-sm" id="btnDetailUnbind" title="仅从列表解绑，不删除本地或云端文件">解绑</button>
+                </div>
+              </div>
+
+              <!-- 最近一次同步完成反馈条 -->
+              <div id="syncResultBanner" class="result-banner hidden">
+                <div class="result-banner-main">
+                  <span id="syncResultSummary"></span>
+                  <div class="btn-row">
+                    <button class="btn-link" id="btnToggleSyncRaw">查看详情</button>
+                    <button class="btn-link" id="btnCloseSyncBanner">关闭</button>
+                  </div>
+                </div>
+                <pre id="syncResultPre" class="code-box hidden" style="margin-top:8px; max-height:180px;"></pre>
+              </div>
+
+              <!-- 警告/提示区域（首次同步、大规模删除保护、跳过原生文档等） -->
+              <div id="syncWarnings" class="warning-stack"></div>
+
+              <!-- 差异筛选条 -->
+              <div class="diff-toolbar">
+                <div class="filter-pills" id="diffFilterTabs">
+                  <button class="filter-pill active" data-filter="all">全部 <span id="cntAll">0</span></button>
+                  <button class="filter-pill" data-filter="download">↓ 云端更新 <span id="cntDownload">0</span></button>
+                  <button class="filter-pill" data-filter="upload">↑ 本地变更 <span id="cntUpload">0</span></button>
+                  <button class="filter-pill" data-filter="conflict">⚠ 冲突 <span id="cntConflict">0</span></button>
+                </div>
+                <input type="text" id="syncFilterInput" class="input-compact" placeholder="搜索变更文件名..." />
+              </div>
+
+              <!-- 差异文件列表 -->
+              <div class="diff-list-wrap" id="diffListWrap">
+                <div id="diffCleanState" class="diff-clean-state hidden">
+                  <div class="clean-icon">✓</div>
+                  <div class="clean-title" id="diffCleanTitle">本地与云端已完全一致</div>
+                  <div class="muted" id="diffCleanSub">-</div>
+                </div>
+                <table id="diffTable" class="diff-table hidden">
+                  <thead>
+                    <tr>
+                      <th style="width:170px;">变更类型</th>
+                      <th>文件相对路径</th>
+                      <th style="width:210px;">说明</th>
+                    </tr>
+                  </thead>
+                  <tbody id="syncActionsBody"></tbody>
+                </table>
+              </div>
+
+              <!-- 底部状态信息栏 -->
+              <div class="detail-footer" id="detailFooterMeta">
+                <span>本地文件：-</span>
+                <span>云端文件：-</span>
+                <span>上次同步：-</span>
+                <span>最近检测：-</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 更新记录与后台任务（低频分页） -->
+      <section class="tab-panel" id="tab-logs">
+        <header class="page-header">
+          <div>
+            <h1>更新记录与后台自动同步</h1>
+            <p class="muted">查看各文件夹的历史同步明细，管理 Windows 任务计划程序 / Linux cron 后台定时同步与运行日志。</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>文件夹更新记录 (foldrive log)</h2>
+            <div class="btn-row">
+              <select id="historyFolderSelect" class="select-mid"></select>
+              <button class="btn btn-secondary btn-sm" id="btnLoadHistory">刷新记录</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:190px;">时间</th>
+                  <th style="width:180px;">操作</th>
+                  <th>文件路径</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody">
+                <tr><td colspan="3" class="empty-cell">暂无操作历史</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>后台定时任务 (foldrive autostart / tick)</h2>
+            <span class="badge" id="autostartBadge">检测中</span>
+          </div>
+          <pre id="autostartStatusPre" class="code-box" style="min-height:48px;"></pre>
+          <div class="btn-row" style="margin-top:12px;">
+            <button class="btn btn-primary" id="btnEnableAutostart">开启后台同步（每 5 分钟）</button>
+            <button class="btn btn-danger-outline" id="btnDisableAutostart">关闭后台同步</button>
+            <button class="btn btn-secondary" id="btnRunTick">立即执行一次 Tick</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>后台同步日志 (foldrive.log)</h2>
+            <button class="btn btn-secondary btn-sm" id="btnRefreshAppLog">刷新日志</button>
+          </div>
+          <pre id="appLogPre" class="code-box" style="max-height:280px;">暂无日志内容</pre>
+        </div>
+      </section>
+
+      <!-- 3. 文件夹配置（低频分页） -->
+      <section class="tab-panel" id="tab-config">
+        <header class="page-header">
+          <div>
+            <h1>文件夹同步配置 (.googledrive.json)</h1>
+            <p class="muted">为每个同步文件夹单独配置同步间隔、删除保护、冲突策略、Google 原生文档模式与忽略规则。</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="toolbar">
+            <select id="cfgFolderSelect" class="select-wide"></select>
+            <button class="btn btn-secondary" id="btnLoadConfig">重新加载</button>
+            <button class="btn btn-primary" id="btnSaveConfig">保存配置</button>
+          </div>
+
+          <div class="form-grid" style="margin-top:16px;">
+            <div class="field">
+              <label>定时拉取间隔（分钟）</label>
+              <input type="number" id="cfgPullMin" min="1" value="30" />
+            </div>
+            <div class="field">
+              <label>定时推送间隔（分钟）</label>
+              <input type="number" id="cfgPushMin" min="1" value="50" />
+            </div>
+            <div class="field">
+              <label>默认冲突策略</label>
+              <select id="cfgConflictPolicy">
+                <option value="ask">ask（终端询问）</option>
+                <option value="keep_both">keep_both（保留双端副本）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>本地删除策略 (delete_policy.local)</label>
+              <select id="cfgDelLocal">
+                <option value="trash">trash（移入本地回收站）</option>
+                <option value="never_delete">never_delete（永不删除本地）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>云端删除策略 (delete_policy.drive)</label>
+              <select id="cfgDelDrive">
+                <option value="trash">trash（移入 Drive 回收站）</option>
+                <option value="never_delete">never_delete（云端永久保留备份）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>大规模删除保护阈值（百分比 %，0 为关闭）</label>
+              <input type="number" id="cfgMaxDelPct" min="0" max="100" value="25" />
+            </div>
+            <div class="field">
+              <label>大规模删除保护最小文件数</label>
+              <input type="number" id="cfgMaxDelMin" min="0" value="10" />
+            </div>
+            <div class="field">
+              <label>Google Docs 同步模式</label>
+              <select id="cfgNativeDocs">
+                <option value="download_only">download_only（仅导出下载 .docx）</option>
+                <option value="two_way">two_way（双向同步回写）</option>
+                <option value="upload_only">upload_only（仅上传回写）</option>
+                <option value="skip">skip（跳过）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Google Sheets 同步模式</label>
+              <select id="cfgNativeSheets">
+                <option value="skip">skip（推荐：跳过防公式损坏）</option>
+                <option value="download_only">download_only（仅导出 .xlsx）</option>
+                <option value="two_way">two_way（双向同步）</option>
+                <option value="upload_only">upload_only（仅上传）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Google Slides 同步模式</label>
+              <select id="cfgNativeSlides">
+                <option value="download_only">download_only（仅导出 .pptx）</option>
+                <option value="two_way">two_way（双向同步）</option>
+                <option value="upload_only">upload_only（仅上传）</option>
+                <option value="skip">skip（跳过）</option>
+              </select>
+            </div>
+            <div class="field span-2">
+              <label>忽略规则 ignore（每行一条，支持通配符与目录斜杠）</label>
+              <textarea id="cfgIgnore" rows="7"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 云端浏览与恢复（低频分页） -->
+      <section class="tab-panel" id="tab-cloud">
+        <header class="page-header">
+          <div>
+            <h1>云端文件浏览与单文件恢复</h1>
+            <p class="muted">按名称查看任意 Google Drive 文件夹内容 (ls)，或从已绑定云端目录恢复单个文件 (restore)。</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>从已绑定云端目录恢复文件 (foldrive restore)</h2>
+          </div>
+          <div class="toolbar">
+            <select id="restoreFolderSelect" class="select-wide"></select>
+            <button class="btn btn-secondary" id="btnLoadRemoteFiles">加载云端文件列表</button>
+            <label class="checkbox-label">
+              <input type="checkbox" id="restoreForce" />
+              <span>强制覆盖本地已存在文件 (--force)</span>
+            </label>
+          </div>
+          <div class="table-wrap" style="margin-top:12px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>云端相对路径</th>
+                  <th>大小</th>
+                  <th>本地状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="restoreTableBody">
+                <tr><td colspan="4" class="empty-cell">请选择已绑定文件夹并点击“加载云端文件列表”</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>按名称浏览 Google Drive 文件夹 (foldrive ls)</h2>
+          </div>
+          <div class="toolbar">
+            <input type="text" id="lsFolderName" class="select-wide" placeholder="输入 Google Drive 文件夹名称..." />
+            <button class="btn btn-primary" id="btnRunLs">查询</button>
+          </div>
+          <div id="lsResults" class="ls-results"></div>
+        </div>
+      </section>
+
+      <!-- 5. 谷歌账号与密钥（低频分页） -->
+      <section class="tab-panel" id="tab-accounts">
+        <header class="page-header">
+          <div>
+            <h1>谷歌账号与 OAuth 密钥管理</h1>
+            <p class="muted">记录并保存你的 Google 账号、OAuth Client ID 与 Client Secret，自动同步至 foldrive 凭据目录。</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btnWhoami">检查当前账号</button>
+            <button class="btn btn-primary" id="btnOAuthLogin">OAuth 浏览器登录</button>
+            <button class="btn btn-danger-outline" id="btnOAuthLogout">退出登录</button>
+          </div>
+        </header>
+
+        <div class="status-banner" id="authBanner">
+          <div>
+            <div class="banner-title" id="authBannerTitle">正在检查本机认证状态...</div>
+            <div class="banner-sub" id="authBannerSub">-</div>
+          </div>
+          <div class="banner-meta" id="authBannerQuota"></div>
+        </div>
+
+        <div class="two-col">
+          <!-- 左侧：记录/编辑表单 -->
+          <div class="card">
+            <div class="card-header">
+              <h2 id="accountFormTitle">记录并保存谷歌账号与密钥</h2>
+              <button class="btn btn-ghost btn-sm" id="btnResetAccountForm">清空表单</button>
+            </div>
+            <input type="hidden" id="accEditId" />
+            <div class="form-stack">
+              <div class="field">
+                <label>配置名称 / 标签</label>
+                <input type="text" id="accLabel" placeholder="例如：主力 Google 账号 / 工作盘" />
+              </div>
+              <div class="field">
+                <label>谷歌账号邮箱 (Google Account)</label>
+                <input type="email" id="accEmail" placeholder="例如：yourname@gmail.com" />
+              </div>
+              <div class="field">
+                <label>OAuth Client ID <span class="req">*</span></label>
+                <input type="text" id="accClientId" placeholder="xxxx.apps.googleusercontent.com" />
+              </div>
+              <div class="field">
+                <label>OAuth Client Secret（密钥） <span class="req">*</span></label>
+                <div class="input-row">
+                  <input type="password" id="accClientSecret" placeholder="GOCSPX-..." />
+                  <button class="btn btn-secondary" id="btnToggleSecret" type="button">显示</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>备注（可选）</label>
+                <input type="text" id="accNote" placeholder="例如：Google Cloud 项目名、用途说明" />
+              </div>
+              <label class="checkbox-label">
+                <input type="checkbox" id="accActivate" checked />
+                <span>保存后立即设为当前生效凭据（写入 client_secret.json）</span>
+              </label>
+              <div class="btn-row">
+                <button class="btn btn-primary" id="btnSaveAccount">保存账号与密钥</button>
+                <button class="btn btn-secondary" id="btnPickSecretFile">从 JSON 文件读取</button>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+            <div class="field">
+              <label>或直接粘贴 Google Cloud 下载的 client_secret_*.json 内容</label>
+              <textarea id="accRawJson" rows="4" placeholder='{"installed":{"client_id":"...","client_secret":"..."}}'></textarea>
+              <div class="btn-row" style="margin-top:8px;">
+                <button class="btn btn-secondary btn-sm" id="btnImportRawJson">解析并保存 JSON</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧：已保存账号列表 + 获取指引 -->
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <h2>已保存的谷歌账号与密钥记录</h2>
+                <span class="muted" id="accountsCountBadge">0 条记录</span>
+              </div>
+              <div id="accountsList" class="accounts-list">
+                <div class="empty-cell">暂无已保存的谷歌账号记录，请在左侧添加。</div>
+              </div>
+              <div class="path-note" id="accountsPathNote"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>如何获取 Google OAuth 密钥？</h2>
+              </div>
+              <ol class="guide-list">
+                <li>打开 <code>console.cloud.google.com</code> 创建项目。</li>
+                <li>进入 <b>APIs &amp; Services → Library</b>，搜索并启用 <b>Google Drive API</b>。</li>
+                <li>进入 <b>OAuth consent screen</b>，选择 <b>External</b>，填写应用名与邮箱后点击 <b>PUBLISH APP</b>（不发布则每 7 天过期）。</li>
+                <li>进入 <b>Credentials → Create credentials → OAuth client ID</b>，类型务必选择 <b>Desktop app</b>，复制 <b>Client ID</b> 与 <b>Client secret</b> 或下载 JSON 导入左侧。</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 快速绑定文件夹弹窗（聚焦核心场景：本地文件夹 -> 云盘新建同名目录并首次上传） -->
+  <div id="bindModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bindModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="bindModalTitle">绑定本地文件夹到 Google Drive</h2>
+          <p class="muted">默认在 Google Drive 根目录自动新建同名文件夹，并可将本地内容一键上传，供 Gemini 访问与修改。</p>
+        </div>
+        <button class="modal-close" id="btnCloseBindModal" title="关闭">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-stack">
+          <div class="field">
+            <label>本地文件夹路径 <span class="req">*</span></label>
+            <div class="input-row">
+              <input type="text" id="initLocalPath" placeholder="点击右侧选择本地文件夹，或直接粘贴路径" />
+              <button class="btn btn-secondary" id="btnPickLocalFolder" type="button">选择目录</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Google Drive 同名文件夹名称（留空则自动与本地文件夹同名）</label>
+            <input type="text" id="initDriveName" placeholder="自动与本地文件夹保持同名" />
+          </div>
+
+          <label class="checkbox-label highlight-option">
+            <input type="checkbox" id="initPushAfterBind" checked />
+            <span><b>绑定后立即首次上传本地文件到云盘</b>（推荐，绑定完成即可直接让 Gemini 读取）</span>
+          </label>
+
+          <details class="advanced-box" id="bindAdvancedBox">
+            <summary>高级选项：绑定云端已有目录 / 解决同名冲突</summary>
+            <div class="form-stack" style="margin-top:12px;">
+              <div class="field">
+                <label>指定 Google Drive 文件夹 ID（可选）</label>
+                <div class="input-row">
+                  <input type="text" id="initDriveId" placeholder="留空则按名称匹配或自动新建" />
+                  <button class="btn btn-secondary" id="btnSearchDriveInit" type="button">搜索云端已有</button>
+                </div>
+              </div>
+              <div id="initMatchesBox" class="matches-box hidden"></div>
+              <label class="checkbox-label">
+                <input type="checkbox" id="initCreateMissing" checked />
+                <span>若云端不存在同名文件夹，则在 My Drive 根目录自动新建</span>
+              </label>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelBindModal" type="button">取消</button>
+        <button class="btn btn-primary" id="btnInitFolder" type="button">绑定并上传到云盘</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

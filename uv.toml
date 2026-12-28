@@ -1,0 +1,8 @@
+# uv 配置文件 (https://docs.astral.sh/uv/configuration/files/)
+# 优先使用系统已安装或 uv 托管的 Python 3.10+ 环境
+python-preference = "managed"
+
+# 如在国内网络环境下下载 PyPI 包较慢，可取消下方镜像注释：
+# [[index]]
+# url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+# default = true
